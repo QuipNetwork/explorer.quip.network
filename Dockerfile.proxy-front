@@ -15,7 +15,7 @@
 # Build (amd64, like every Flux image):
 #   BUILDX_BUILDER=default docker build --platform linux/amd64 --provenance=false --sbom=false \
 #     -f Dockerfile.proxy-front -t <registry>:proxy-front-<sha> .
-ARG FRONT_IMAGE=registry.gitlab.com/quip-infra/flux-tls-front:a866593@sha256:09988d50ad4d4db6dbe9371ca8f6a8b2d159f9c4ef6d1c5d535872b343048165
+ARG FRONT_IMAGE=registry.gitlab.com/quip-infra/flux-tls-front:rsa-3fa75ad@sha256:24da3cfcd9418f7cdd0bb344a4ef1adb9f4e3e536d72e8571898554d0f74a107
 ARG PROXY_IMAGE=registry.gitlab.com/quip.network/explorer.quip.network:proxy-43d67e8@sha256:52f62cf7bfdd04cdaf7ad4fda8d763288ff88e38f8c0ab3f8ba8ce6ce8462041
 FROM ${FRONT_IMAGE} AS front
 
