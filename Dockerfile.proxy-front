@@ -1,0 +1,40 @@
+# syntax=docker/dockerfile:1
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The live bsproxy image plus flux-tls-front (embedded): TLS with post-quantum key exchange
+# for explorer.aglais.quip.network on the app's own node, without Flux's load balancer.
+#
+# A thin layer on the exact image Flux runs, so the Flux update is soft: a new repotag, ports
+# 443/80 added, two token settings. A new component would force a hard redeploy, and that
+# wipes bsdb. bsproxy's own nginx and config are untouched. The front runs its own nginx on
+# 443/80 (own config and pid) and forwards to bsproxy on 127.0.0.1:20050. See
+# flux-tls-front's README, "Inside an existing component".
+#
+# Rebuild this layer whenever bsproxy itself is rebuilt: bump PROXY_IMAGE to the new image.
+#
+# Build (amd64, like every Flux image):
+#   BUILDX_BUILDER=default docker build --platform linux/amd64 --provenance=false --sbom=false \
+#     -f Dockerfile.proxy-front -t <registry>:proxy-front-<sha> .
+ARG FRONT_IMAGE=registry.gitlab.com/quip-infra/flux-tls-front:rsa-3fa75ad@sha256:24da3cfcd9418f7cdd0bb344a4ef1adb9f4e3e536d72e8571898554d0f74a107
+ARG PROXY_IMAGE=registry.gitlab.com/quip.network/explorer.quip.network:proxy-43d67e8@sha256:52f62cf7bfdd04cdaf7ad4fda8d763288ff88e38f8c0ab3f8ba8ce6ce8462041
+FROM ${FRONT_IMAGE} AS front
+
+FROM ${PROXY_IMAGE}
+# The image's nginx serves the front too, and it must be built with OpenSSL 3.5 or newer for
+# ML-KEM. The check fails the build otherwise.
+RUN apk add --no-cache openssl curl bind-tools gettext-envsubst \
+ && nginx -V 2>&1 | grep -Eq '^built with OpenSSL (3\.([5-9]|[1-9][0-9])|[4-9])\.'
+COPY --from=front /usr/local/bin/certifier /usr/local/bin/certifier
+COPY --from=front /usr/local/lib/front/ /usr/local/lib/front/
+COPY --from=front /etc/nginx/front-templates/ /etc/nginx/front-templates/
+COPY --from=front /usr/local/bin/front-embedded /usr/local/bin/front-wrap /usr/local/bin/
+# CERT_DIR sits inside bsproxy's containerData (/tmp), so the certificate survives a restart.
+ENV FRONT_NAME=explorer.aglais.quip.network \
+    FRONT_UPSTREAM=127.0.0.1:20050 \
+    FRONT_FDM_HOST=quipexplorer.app.runonflux.io \
+    CERT_DIR=/tmp/flux-tls-front \
+    FDC_BASE=https://dns-controller.quip.network:8445 \
+    CERTIFIER_HOSTNAME=certifier.quip.network:9443
+EXPOSE 443 80
+ENTRYPOINT ["/usr/local/bin/front-wrap", "/docker-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]
