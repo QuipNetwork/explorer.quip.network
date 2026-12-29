@@ -23,7 +23,6 @@ jobs:
       (github.event.pull_request.head.repo.full_name == github.repository ||
        github.event.pull_request.head.repo.full_name == null ||
        github.event.pull_request.head.repo.full_name == '')
-    environment: gitleaks
     permissions:
       contents: read
     steps:
@@ -34,11 +33,31 @@ jobs:
           fetch-depth: 0
 
       - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-          GITLEAKS_ENABLE_COMMENTS: "false"
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          COMMIT_SHA: ${{ github.sha }}
+          GITLEAKS_IMAGE: zricethezav/gitleaks:v8.24.2@sha256:b5918eb91b8d2473cec722f066abb4352e4ffdc4ec9f4283ec143aba9ec9ebc4
+        run: |
+          set -euo pipefail
+          # Scan the commits this event introduces, as the GitLab secret
+          # detection template does by default.
+          zero=0000000000000000000000000000000000000000
+          if [ "$EVENT_NAME" = pull_request ]; then
+            log_opts="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ "$EVENT_NAME" = push ] && [ -n "$PUSH_BEFORE_SHA" ] &&
+            [ "$PUSH_BEFORE_SHA" != "$zero" ] &&
+            git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+            log_opts="${PUSH_BEFORE_SHA}..${COMMIT_SHA}"
+          else
+            log_opts="-1 ${COMMIT_SHA}"
+          fi
+          echo "gitleaks log range: ${log_opts}"
+          docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            git --redact --no-banner --verbose --exit-code 1 \
+            --log-opts="$log_opts" .
 
   dependency-gate:
     permissions:
