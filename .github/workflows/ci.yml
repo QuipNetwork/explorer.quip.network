@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["**"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  gitleaks:
+    runs-on: [self-hosted, linux, amd64, docker]
+    if: >-
+      github.repository_owner == 'QuipNetwork' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event.pull_request.head.repo.full_name == github.repository ||
+       github.event.pull_request.head.repo.full_name == null ||
+       github.event.pull_request.head.repo.full_name == '')
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Run gitleaks
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          COMMIT_SHA: ${{ github.sha }}
+          GITLEAKS_IMAGE: zricethezav/gitleaks:v8.24.2@sha256:b5918eb91b8d2473cec722f066abb4352e4ffdc4ec9f4283ec143aba9ec9ebc4
+        run: |
+          set -euo pipefail
+          # Scan the commits this event introduces, as the GitLab secret
+          # detection template does by default.
+          zero=0000000000000000000000000000000000000000
+          if [ "$EVENT_NAME" = pull_request ]; then
+            log_opts="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ "$EVENT_NAME" = push ] && [ -n "$PUSH_BEFORE_SHA" ] &&
+            [ "$PUSH_BEFORE_SHA" != "$zero" ] &&
+            git cat-file -e "${PUSH_BEFORE_SHA}^{commit}" 2>/dev/null; then
+            log_opts="${PUSH_BEFORE_SHA}..${COMMIT_SHA}"
+          else
+            log_opts="-1 ${COMMIT_SHA}"
+          fi
+          echo "gitleaks log range: ${log_opts}"
+          docker run --rm -v "$PWD:/repo" -w /repo "$GITLEAKS_IMAGE" \
+            git --redact --no-banner --verbose --exit-code 1 \
+            --log-opts="$log_opts" .
+
+  dependency-gate:
+    permissions:
+      contents: read
+      packages: read
+      actions: write
+    uses: QuipNetwork/ci-templates/.github/workflows/dependency-gate.yml@a62b9d92abd5054073efccd1a169fbf834ea0070 # ci migration
+    with:
+      image_tag: v1.2.0
