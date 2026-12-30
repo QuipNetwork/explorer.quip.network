@@ -304,7 +304,7 @@ for any volume loss is a re-backfill from `FIRST_BLOCK`. That is what makes Flux
 or adding a component destroys the volume" constraint tolerable.
 
 A relocation does not have to cost that re-backfill. `bsdb` runs the db image of
-[flux-postgres-backup-restore](https://gitlab.com/quip.network/flux-postgres-backup-restore), and the
+[flux-postgres-backup-restore](https://github.com/QuipNetwork/flux-postgres-backup-restore), and the
 `bsbak` component dumps it to Storj every hour. After a relocation, `bsdb` restores the newest dump
 and Blockscout catches up from there. A missing or bad dump only means the re-backfill. `bsbak` pings
 the OneUptime monitor `explorer: postgres backup` after every stored dump.
